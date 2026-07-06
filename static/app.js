@@ -19,6 +19,7 @@ const scanProgressBar = document.getElementById("scan-progress-bar");
 const scanProcessedCount = document.getElementById("scan-processed-count");
 const scanDirectoryName = document.getElementById("scan-directory-name");
 const scanErrorMsg = document.getElementById("scan-error-msg");
+const btnCancelScan = document.getElementById("btn-cancel-scan");
 
 // Dynamic filter sliders & value labels
 const filters = {
@@ -78,6 +79,8 @@ function init() {
     btnBrowse.addEventListener("click", handleBrowse);
     // Analyze action
     btnAnalyze.addEventListener("click", handleAnalyze);
+    // Cancel action
+    btnCancelScan.addEventListener("click", handleCancelScan);
     
     // Sliders input monitoring
     Object.keys(filters).forEach(key => {
@@ -168,6 +171,25 @@ async function handleAnalyze() {
     }
 }
 
+// Request FastAPI cancellation of active scan
+async function handleCancelScan() {
+    try {
+        btnCancelScan.disabled = true;
+        btnCancelScan.textContent = "Cancelling...";
+        const response = await fetch(`${API_BASE}/api/cancel-analysis`, {
+            method: "POST"
+        });
+        if (!response.ok) {
+            const errData = await response.json();
+            throw new Error(errData.detail || "Cancellation request failed");
+        }
+    } catch (err) {
+        alert("Could not cancel scan: " + err.message);
+        btnCancelScan.disabled = false;
+        btnCancelScan.textContent = "Cancel Analysis";
+    }
+}
+
 // Periodically queries active scan status
 function startStatusPolling() {
     if (statusInterval) clearInterval(statusInterval);
@@ -219,20 +241,36 @@ async function checkActiveScanStatus() {
             scanProgressBar.style.width = `${percent}%`;
             scanProcessedCount.textContent = `${processed} of ${total} files`;
             scanErrorMsg.classList.add("hidden");
+            
+            btnCancelScan.disabled = false;
+            btnCancelScan.textContent = "Cancel Analysis";
+            btnCancelScan.classList.remove("hidden");
         } else if (state.status === "completed") {
             scanStatusText.textContent = "Processing Completed";
             scanStatusText.className = "font-medium text-emerald-400";
             scanProgressPercentage.textContent = "100%";
             scanProgressBar.style.width = "100%";
             scanProcessedCount.textContent = `Indexed ${state.processed} files`;
+            btnCancelScan.classList.add("hidden");
             
             stopStatusPolling();
             loadPhotos(); // Refresh grid views to include new indices
+        } else if (state.status === "cancelled") {
+            scanStatusText.textContent = "Analysis Cancelled";
+            scanStatusText.className = "font-medium text-amber-500";
+            scanProgressPercentage.textContent = "-";
+            scanProgressBar.style.width = "0%";
+            scanProcessedCount.textContent = "Processing aborted";
+            btnCancelScan.classList.add("hidden");
+            
+            stopStatusPolling();
+            loadPhotos();
         } else if (state.status === "failed") {
             scanStatusText.textContent = "Failed";
             scanStatusText.className = "font-medium text-rose-500";
             scanErrorMsg.textContent = state.error || "Unknown pipeline error.";
             scanErrorMsg.classList.remove("hidden");
+            btnCancelScan.classList.add("hidden");
             
             stopStatusPolling();
         }

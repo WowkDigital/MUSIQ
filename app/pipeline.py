@@ -149,7 +149,8 @@ def scan_directory(directory_path: str) -> List[str]:
 def process_photos_pipeline(
     directory_path: str,
     batch_size: int = 16,
-    progress_callback: Optional[Callable[[int, int], None]] = None
+    progress_callback: Optional[Callable[[int, int], None]] = None,
+    cancel_event = None
 ) -> int:
     """
     Executes the batch photo aesthetic scoring pipeline.
@@ -179,6 +180,10 @@ def process_photos_pipeline(
 
     with torch.no_grad():
         for paths, tensors in dataloader:
+            if cancel_event and cancel_event.is_set():
+                print("Pipeline processing cancelled by user request.")
+                break
+                
             if not paths or tensors.nelement() == 0:
                 continue
 

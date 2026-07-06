@@ -30,13 +30,14 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 # Global scan state tracking for the single-user local application
 scan_state = {
-    "status": "idle",  # idle, processing, completed, failed
+    "status": "idle",  # idle, processing, completed, failed, cancelled
     "processed": 0,
     "total": 0,
     "directory": "",
     "error": None
 }
 scan_lock = threading.Lock()
+cancel_event = threading.Event()
 
 class AnalyzeRequest(BaseModel):
     directory_path: str
@@ -52,6 +53,23 @@ class AnalyzeRequest(BaseModel):
 def startup_event():
     # Ensure database and tables exist
     init_db()
+    
+    # CUDA Device Check and Logging to help resolve GPU device selection issues
+    import torch
+    print("===================================================")
+    print("GPU / CUDA ACCELERATION INFORMATION:")
+    if torch.cuda.is_available():
+        device_count = torch.cuda.device_count()
+        print(f"CUDA is available. Detected {device_count} device(s):")
+        for i in range(device_count):
+            print(f"  Device {i}: {torch.cuda.get_device_name(i)}")
+        print(f"Active default device: CUDA (Device 0: {torch.cuda.get_device_name(0)})")
+    else:
+        print("WARNING: CUDA is NOT available to PyTorch.")
+        print("The application is running on CPU. Image quality checks might be slow.")
+        print("To run PyTorch on your NVIDIA GPU, reinstall it with CUDA support:")
+        print("  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121 --force-reinstall")
+    print("===================================================")
 
 @app.get("/")
 def read_index():
@@ -90,15 +108,20 @@ def run_analysis_background(directory_path: str):
             scan_state["directory"] = directory_path
             scan_state["error"] = None
 
-        # Execute PyTorch pipeline
+        # Execute PyTorch pipeline (passing cancel_event)
         processed_count = process_photos_pipeline(
             directory_path=directory_path,
             batch_size=16,
-            progress_callback=update_progress
+            progress_callback=update_progress,
+            cancel_event=cancel_event
         )
 
         with scan_lock:
-            scan_state["status"] = "completed"
+            # Check if cancellation was triggered
+            if cancel_event.is_set():
+                scan_state["status"] = "cancelled"
+            else:
+                scan_state["status"] = "completed"
             scan_state["processed"] = processed_count
             scan_state["total"] = processed_count
 
@@ -119,8 +142,21 @@ def start_analysis(request: AnalyzeRequest, background_tasks: BackgroundTasks):
         if scan_state["status"] == "processing":
             raise HTTPException(status_code=400, detail="An analysis run is already in progress.")
         
+    cancel_event.clear()  # Ensure the cancellation flag is reset
     background_tasks.add_task(run_analysis_background, request.directory_path)
     return {"status": "started", "directory_path": request.directory_path}
+
+@app.post("/api/cancel-analysis")
+def cancel_analysis():
+    """Cancels the active photo scanning and quality assessment job."""
+    global scan_state
+    with scan_lock:
+        if scan_state["status"] != "processing":
+            raise HTTPException(status_code=400, detail="No active analysis job is running to cancel.")
+        # Mark state immediately as cancelling/cancelled to update UI quickly
+        scan_state["status"] = "cancelled"
+        cancel_event.set()
+    return {"status": "cancelling"}
 
 @app.get("/api/scan-status")
 def get_scan_status():

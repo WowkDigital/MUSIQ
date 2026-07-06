@@ -15,7 +15,7 @@ def ensure_model_weights():
     except Exception as e:
         print(f"Warning: Failed to pre-download model weights: {e}")
 
-def load_model(device: str = "cuda") -> pyiqa.DefaultMetric:
+def load_model(device: str = "cuda") -> torch.nn.Module:
     """
     Instantiates the pre-trained MUSIQ model on the specified CUDA device.
     """
