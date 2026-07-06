@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-950 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Photo Aesthetic Analyzer</title>
+    <!-- Google Fonts: Outfit -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Outfit', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            950: '#030712',
+                        },
+                        brand: {
+                            purple: '#8b5cf6',
+                            indigo: '#6366f1',
+                            pink: '#ec4899',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .glass-panel {
+            background: rgba(17, 24, 39, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .glow-hover:hover {
+            box-shadow: 0 0 20px rgba(99, 102, 241, 0.25);
+            border-color: rgba(99, 102, 241, 0.4);
+        }
+    </style>
+</head>
+<body class="h-full font-sans antialiased overflow-hidden flex flex-col">
+
+    <!-- Top Header Bar -->
+    <header class="glass-panel border-b border-slate-800 px-6 py-4 flex items-center justify-between z-10">
+        <div class="flex items-center space-x-3">
+            <!-- Icon SVG -->
+            <div class="p-2 bg-gradient-to-tr from-brand-purple to-brand-indigo rounded-lg shadow-lg">
+                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-slate-200 to-slate-400">
+                    Aesthetic Vision
+                </h1>
+                <p class="text-xs text-slate-400">Local Photo Quality & Composition Analyzer</p>
+            </div>
+        </div>
+        <div id="connection-status" class="flex items-center space-x-2 text-xs text-emerald-400 bg-emerald-950/30 border border-emerald-900/50 px-3 py-1.5 rounded-full">
+            <span class="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse"></span>
+            <span>Local Core Online</span>
+        </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <main class="flex-1 flex overflow-hidden">
+        
+        <!-- Sidebar Controls (Left) -->
+        <aside class="w-80 glass-panel border-r border-slate-800 overflow-y-auto flex flex-col p-6 space-y-6">
+            
+            <!-- Folder Selection section -->
+            <section class="space-y-3">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">Target Folder</label>
+                <div class="flex space-x-2">
+                    <input type="text" id="directory-input" readonly placeholder="No folder selected" 
+                           class="flex-1 bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-brand-purple text-slate-300 overflow-ellipsis">
+                    <button id="btn-browse" class="bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs px-3 py-2 rounded-lg border border-slate-700 transition duration-200">
+                        Browse
+                    </button>
+                </div>
+                <button id="btn-analyze" disabled class="w-full bg-gradient-to-r from-brand-indigo to-brand-purple hover:from-brand-purple hover:to-brand-pink disabled:opacity-40 disabled:from-slate-800 disabled:to-slate-800 text-white text-xs font-semibold py-2.5 px-4 rounded-lg shadow-lg shadow-brand-indigo/10 hover:shadow-brand-purple/20 transition duration-300">
+                    Run Quality Analysis
+                </button>
+            </section>
+
+            <!-- Scan Status Section -->
+            <section id="scan-status-panel" class="hidden glass-panel rounded-lg p-4 space-y-3 bg-slate-900/40">
+                <div class="flex justify-between items-center text-xs">
+                    <span id="scan-status-text" class="font-medium text-brand-indigo">Scanning</span>
+                    <span id="scan-progress-percentage" class="font-bold">0%</span>
+                </div>
+                <div class="w-full bg-slate-850 h-2.5 rounded-full overflow-hidden border border-slate-800">
+                    <div id="scan-progress-bar" class="bg-gradient-to-r from-brand-indigo to-brand-purple h-full w-0 transition-all duration-300"></div>
+                </div>
+                <div class="text-[10px] text-slate-400 flex justify-between">
+                    <span id="scan-processed-count">0 of 0 files</span>
+                    <span id="scan-directory-name" class="truncate max-w-[120px]">Folder</span>
+                </div>
+                <div id="scan-error-msg" class="hidden text-xs text-rose-400 bg-rose-950/20 border border-rose-900/50 p-2.5 rounded-md"></div>
+            </section>
+
+            <hr class="border-slate-800">
+
+            <!-- Filter Controls -->
+            <section class="space-y-4 flex-1">
+                <div class="flex items-center justify-between">
+                    <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">Filters</label>
+                    <button id="btn-reset-filters" class="text-[10px] text-slate-500 hover:text-brand-purple transition">Reset</button>
+                </div>
+
+                <!-- Sliders for Attributes -->
+                <div class="space-y-4">
+                    <!-- Aesthetic Score -->
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Minimum Aesthetic</span>
+                            <span id="val-aesthetic" class="font-semibold text-brand-indigo">0.00</span>
+                        </div>
+                        <input type="range" id="filter-aesthetic" min="0" max="1" step="0.05" value="0.0" 
+                               class="w-full h-1 bg-slate-900 rounded-lg appearance-none cursor-pointer accent-brand-indigo">
+                    </div>
+
+                    <!-- Sharpness -->
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Min Sharpness</span>
+                            <span id="val-sharpness" class="font-semibold text-slate-200">0.00</span>
+                        </div>
+                        <input type="range" id="filter-sharpness" min="0" max="1" step="0.05" value="0.0" 
+                               class="w-full h-1 bg-slate-900 rounded-lg appearance-none cursor-pointer accent-brand-indigo">
+                    </div>
+
+                    <!-- Composition -->
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Min Composition</span>
+                            <span id="val-composition" class="font-semibold text-slate-200">0.00</span>
+                        </div>
+                        <input type="range" id="filter-composition" min="0" max="1" step="0.05" value="0.0" 
+                               class="w-full h-1 bg-slate-900 rounded-lg appearance-none cursor-pointer accent-brand-indigo">
+                    </div>
+
+                    <!-- Exposure -->
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Min Exposure</span>
+                            <span id="val-exposure" class="font-semibold text-slate-200">0.00</span>
+                        </div>
+                        <input type="range" id="filter-exposure" min="0" max="1" step="0.05" value="0.0" 
+                               class="w-full h-1 bg-slate-900 rounded-lg appearance-none cursor-pointer accent-brand-indigo">
+                    </div>
+
+                    <!-- Color -->
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Min Color Harmony</span>
+                            <span id="val-color" class="font-semibold text-slate-200">0.00</span>
+                        </div>
+                        <input type="range" id="filter-color" min="0" max="1" step="0.05" value="0.0" 
+                               class="w-full h-1 bg-slate-900 rounded-lg appearance-none cursor-pointer accent-brand-indigo">
+                    </div>
+                </div>
+            </section>
+
+            <hr class="border-slate-800">
+
+            <!-- Sorting Controls -->
+            <section class="space-y-3">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">Sort & Order</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <select id="sort-by" class="bg-slate-900 border border-slate-850 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-purple">
+                        <option value="score_aesthetic" selected>Aesthetic</option>
+                        <option value="attr_sharpness">Sharpness</option>
+                        <option value="attr_composition">Composition</option>
+                        <option value="attr_exposure">Exposure</option>
+                        <option value="attr_color">Color Harmony</option>
+                        <option value="processed_at">Scan Date</option>
+                    </select>
+                    
+                    <select id="sort-order" class="bg-slate-900 border border-slate-850 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-brand-purple">
+                        <option value="DESC" selected>High to Low</option>
+                        <option value="ASC">Low to High</option>
+                    </select>
+                </div>
+            </section>
+
+        </aside>
+
+        <!-- Gallery / Main Display (Right) -->
+        <section class="flex-1 flex flex-col bg-slate-900/30 overflow-hidden relative">
+            
+            <!-- Toolbar Stats -->
+            <div class="h-14 border-b border-slate-850 px-6 flex items-center justify-between text-xs text-slate-400">
+                <div class="flex items-center space-x-2">
+                    <span>Showing</span>
+                    <span id="photo-count" class="font-bold text-slate-200">0</span>
+                    <span>photos matches</span>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span id="stats-vram" class="text-slate-500">6GB VRAM Optimized</span>
+                </div>
+            </div>
+
+            <!-- Scrollable Grid -->
+            <div class="flex-1 overflow-y-auto p-6">
+                <!-- Gallery Grid -->
+                <div id="gallery-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                    <!-- Cards will be dynamically injected here -->
+                </div>
+
+                <!-- Empty State -->
+                <div id="empty-state" class="hidden flex flex-col items-center justify-center py-20 text-center space-y-4">
+                    <div class="p-4 bg-slate-900 border border-slate-800 rounded-full text-slate-600">
+                        <svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+                        </svg>
+                    </div>
+                    <div class="space-y-1">
+                        <p class="text-sm font-semibold text-slate-300">No photos index match the selected filters</p>
+                        <p class="text-xs text-slate-500">Select a folder and click Run Quality Analysis, or lower the filter thresholds.</p>
+                    </div>
+                </div>
+
+                <!-- Loading Skeleton -->
+                <div id="loading-state" class="hidden grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                    <!-- 4 simple animated boxes -->
+                    <div class="glass-panel rounded-xl h-64 animate-pulse"></div>
+                    <div class="glass-panel rounded-xl h-64 animate-pulse"></div>
+                    <div class="glass-panel rounded-xl h-64 animate-pulse"></div>
+                    <div class="glass-panel rounded-xl h-64 animate-pulse"></div>
+                </div>
+            </div>
+
+            <!-- Simple Pagination Bar -->
+            <div id="pagination-bar" class="h-14 border-t border-slate-850 px-6 flex items-center justify-between text-xs">
+                <button id="btn-prev-page" disabled class="bg-slate-800 hover:bg-slate-750 disabled:opacity-30 disabled:hover:bg-slate-800 text-white font-medium py-1.5 px-3.5 border border-slate-700 rounded-lg transition duration-200">
+                    Previous
+                </button>
+                <span id="page-indicator" class="text-slate-400">Page 1</span>
+                <button id="btn-next-page" disabled class="bg-slate-800 hover:bg-slate-750 disabled:opacity-30 disabled:hover:bg-slate-800 text-white font-medium py-1.5 px-3.5 border border-slate-700 rounded-lg transition duration-200">
+                    Next
+                </button>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- Photo Detail Lightbox Modal -->
+    <div id="lightbox-modal" class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-6 transition duration-300">
+        <!-- Close trigger overlay -->
+        <div class="absolute inset-0 cursor-default" id="lightbox-overlay"></div>
+        
+        <!-- Modal Content Box -->
+        <div class="relative glass-panel rounded-2xl max-w-5xl w-full h-[85vh] flex overflow-hidden shadow-2xl z-10">
+            <!-- Close Button -->
+            <button id="btn-close-lightbox" class="absolute top-4 right-4 z-20 p-2 bg-slate-900/60 hover:bg-slate-900 border border-slate-850 text-slate-300 rounded-full transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
+
+            <!-- Image Viewport (Left) -->
+            <div class="flex-1 bg-slate-950 flex items-center justify-center p-4 border-r border-slate-850">
+                <img id="lightbox-image" class="max-h-full max-w-full object-contain rounded-md" src="" alt="Photo preview">
+            </div>
+
+            <!-- Detail Metrics Panel (Right) -->
+            <div class="w-80 flex flex-col p-6 space-y-6 overflow-y-auto">
+                <div class="space-y-1">
+                    <h3 class="text-lg font-bold text-white truncate" id="lightbox-title">Photo Detail</h3>
+                    <p class="text-xs text-slate-400 break-all" id="lightbox-filepath">Path</p>
+                </div>
+
+                <hr class="border-slate-800">
+
+                <div class="space-y-5">
+                    <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Quality Breakdown</h4>
+                    
+                    <!-- Aesthetic Score -->
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Aesthetic Value</span>
+                            <span class="font-bold text-brand-purple text-sm" id="lb-val-aesthetic">0.00</span>
+                        </div>
+                        <div class="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border border-slate-800">
+                            <div id="lb-bar-aesthetic" class="bg-gradient-to-r from-brand-indigo to-brand-purple h-full w-0"></div>
+                        </div>
+                    </div>
+
+                    <!-- Sharpness -->
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Sharpness</span>
+                            <span class="font-bold text-slate-200" id="lb-val-sharpness">0.00</span>
+                        </div>
+                        <div class="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border border-slate-800">
+                            <div id="lb-bar-sharpness" class="bg-emerald-500 h-full w-0"></div>
+                        </div>
+                    </div>
+
+                    <!-- Composition -->
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Composition</span>
+                            <span class="font-bold text-slate-200" id="lb-val-composition">0.00</span>
+                        </div>
+                        <div class="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border border-slate-800">
+                            <div id="lb-bar-composition" class="bg-cyan-500 h-full w-0"></div>
+                        </div>
+                    </div>
+
+                    <!-- Exposure -->
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Exposure Quality</span>
+                            <span class="font-bold text-slate-200" id="lb-val-exposure">0.00</span>
+                        </div>
+                        <div class="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border border-slate-800">
+                            <div id="lb-bar-exposure" class="bg-amber-500 h-full w-0"></div>
+                        </div>
+                    </div>
+
+                    <!-- Color -->
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-300">Color Harmony</span>
+                            <span class="font-bold text-slate-200" id="lb-val-color">0.00</span>
+                        </div>
+                        <div class="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border border-slate-800">
+                            <div id="lb-bar-color" class="bg-rose-500 h-full w-0"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Frontend logic linking -->
+    <script src="/static/app.js" defer></script>
+</body>
+</html>
