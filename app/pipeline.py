@@ -4,6 +4,7 @@ from torch.utils.data import Dataset, DataLoader
 from PIL import Image
 from torchvision import transforms
 from typing import List, Callable, Optional, Tuple
+import cv2
 import numpy as np
 
 from app.model import load_model
@@ -15,18 +16,13 @@ SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 class PhotoDataset(Dataset):
     """
     PyTorch Dataset wrapper for a list of image paths.
-    Loads and normalizes images for the EfficientNet backbone.
+    Loads and resizes images. Outputs float tensors normalized to [0, 1].
     """
     def __init__(self, file_paths: List[str]):
         self.file_paths = file_paths
-        # Preprocessing transforms: Resize to 224x224 and normalize using ImageNet stats
         self.transform = transforms.Compose([
             transforms.Resize((224, 224)),
-            transforms.ToTensor(),
-            transforms.Normalize(
-                mean=[0.485, 0.456, 0.406],
-                std=[0.229, 0.224, 0.225]
-            )
+            transforms.ToTensor()  # Converts image to [0.0, 1.0] range tensor
         ])
 
     def __len__(self) -> int:
@@ -35,13 +31,11 @@ class PhotoDataset(Dataset):
     def __getitem__(self, idx: int) -> Tuple[str, Optional[torch.Tensor]]:
         file_path = self.file_paths[idx]
         try:
-            # Load image and force conversion to 3-channel RGB
             with Image.open(file_path) as img:
                 img_rgb = img.convert("RGB")
                 tensor = self.transform(img_rgb)
                 return file_path, tensor
         except Exception as e:
-            # Log error and return None tensor to prevent crashing the batch
             print(f"Error loading image {file_path}: {e}")
             return file_path, None
 
@@ -49,7 +43,6 @@ def collate_fn(batch: List[Tuple[str, Optional[torch.Tensor]]]) -> Tuple[List[st
     """
     Custom collate function to filter out corrupted or unreadable images.
     """
-    # Remove entries where tensor is None
     valid_batch = [item for item in batch if item[1] is not None]
     if not valid_batch:
         return [], torch.empty(0)
@@ -58,24 +51,96 @@ def collate_fn(batch: List[Tuple[str, Optional[torch.Tensor]]]) -> Tuple[List[st
     tensors = torch.stack([item[1] for item in valid_batch])
     return paths, tensors
 
+def compute_technical_attributes(file_path: str) -> Tuple[float, float, float, float]:
+    """
+    Computes 4 technical photographic attributes using OpenCV:
+    1. Sharpness: Laplacian variance focus score
+    2. Composition: Rule-of-thirds grid edge alignment score
+    3. Exposure: Luminance distribution balance
+    4. Color: Hasler-Suesstrunk colorfulness metric
+    """
+    try:
+        img = cv2.imread(file_path)
+        if img is None:
+            return 0.0, 0.0, 0.0, 0.0
+            
+        # Convert to Grayscale
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        
+        # 1. Sharpness (Laplacian variance)
+        lap_var = cv2.Laplacian(gray, cv2.CV_64F).var()
+        # Normalization: Laplacian variance of 350+ indicates excellent focus
+        sharpness = min(lap_var / 350.0, 1.0)
+        
+        # 2. Exposure Balance
+        # Evaluates how close the mean luminance is to a balanced mid-gray (127)
+        mean_brightness = np.mean(gray)
+        exposure = 1.0 - abs(mean_brightness - 127.0) / 127.0
+        exposure = max(0.0, min(exposure, 1.0))
+        
+        # 3. Color Harmony & Richness (Hasler-Suesstrunk colorfulness)
+        rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        R = rgb[:, :, 0].astype(float)
+        G = rgb[:, :, 1].astype(float)
+        B = rgb[:, :, 2].astype(float)
+        
+        rg = R - G
+        yb = 0.5 * (R + G) - B
+        
+        mean_rg = np.mean(rg)
+        mean_yb = np.mean(yb)
+        
+        std_rg = np.std(rg)
+        std_yb = np.std(yb)
+        
+        colorfulness = np.sqrt(std_rg**2 + std_yb**2) + 0.3 * np.sqrt(mean_rg**2 + mean_yb**2)
+        # Normalization: Colorfulness index of 85+ represents rich, saturated colors
+        color = min(colorfulness / 85.0, 1.0)
+        
+        # 4. Composition (Spatial Edge Density Balance)
+        edges = cv2.Canny(gray, 50, 150)
+        h, w = edges.shape
+        if h > 0 and w > 0:
+            # Divide image into a 3x3 grid
+            cell_h, cell_w = h // 3, w // 3
+            cell_densities = []
+            for r in range(3):
+                for c in range(3):
+                    cell = edges[r*cell_h:(r+1)*cell_h, c*cell_w:(c+1)*cell_w]
+                    cell_densities.append(np.sum(cell) / 255.0)
+            
+            total_edges = sum(cell_densities)
+            if total_edges > 0:
+                normalized_densities = [d / total_edges for d in cell_densities]
+                # High composition score for structured layouts (non-flat edge distribution)
+                grid_variance = np.var(normalized_densities)
+                composition = min(grid_variance / 0.08, 1.0)
+            else:
+                composition = 0.0
+        else:
+            composition = 0.0
+            
+        return float(sharpness), float(composition), float(exposure), float(color)
+        
+    except Exception as e:
+        print(f"Error extracting technical attributes for {file_path}: {e}")
+        return 0.0, 0.0, 0.0, 0.0
+
 def scan_directory(directory_path: str) -> List[str]:
     """
     Scans a directory for supported image formats.
-    Validates the directory path to avoid unauthorized path traversal.
+    Validates directory path to avoid path traversal.
     """
-    # Resolve absolute path and verify existence
     abs_dir = os.path.abspath(directory_path)
     if not os.path.exists(abs_dir) or not os.path.isdir(abs_dir):
         return []
 
     image_paths = []
-    # Walk directory tree recursively
     for root, _, files in os.walk(abs_dir):
         for file in files:
             ext = os.path.splitext(file)[1].lower()
             if ext in SUPPORTED_EXTENSIONS:
                 full_path = os.path.join(root, file)
-                # Keep path traversal verification: must start with the absolute target directory
                 if os.path.abspath(full_path).startswith(abs_dir):
                     image_paths.append(full_path)
                     
@@ -88,28 +153,19 @@ def process_photos_pipeline(
 ) -> int:
     """
     Executes the batch photo aesthetic scoring pipeline.
-    
-    VRAM Optimization:
-    - Sets device strictly to CUDA.
-    - Operates under torch.no_grad() to avoid tracking gradients.
-    - Deletes intermediate tensors and explicitly calls torch.cuda.empty_cache().
-    - Uses batch_size parameter to prevent exceeding 6GB VRAM limit.
+    Uses pyiqa's MUSIQ-AVA model for aesthetic scoring, combined with CV2 
+    computations for focus, exposure, colorfulness, and spatial composition.
     """
     image_paths = scan_directory(directory_path)
     if not image_paths:
         return 0
 
-    # Ensure device is set strictly to CUDA as per hardware requirements
-    device = "cuda"
-    if not torch.cuda.is_available():
-        print("Critical Error: CUDA-enabled GPU is required but not available.")
-        raise RuntimeError("CUDA is not available on this system.")
-
-    # Load model and transfer to GPU
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    
+    # Load model via pyiqa
     model = load_model(device=device)
 
     dataset = PhotoDataset(image_paths)
-    # Using num_workers=0 to avoid multiprocessing overhead and issues on Windows
     dataloader = DataLoader(
         dataset,
         batch_size=batch_size,
@@ -129,30 +185,33 @@ def process_photos_pipeline(
             # Load tensors to GPU VRAM
             tensors = tensors.to(device)
 
-            # Perform forward pass
+            # Perform forward pass (outputs tensor of shape N or N,1)
             outputs = model(tensors)
+            
+            # Convert outputs to a flat numpy array
+            aesthetic_scores = outputs.cpu().numpy().flatten()
 
-            # Bring predictions back to CPU for DB insertion
-            predictions = outputs.cpu().numpy()
-
-            # Format records for database upsertion
             records = []
-            for path, pred in zip(paths, predictions):
-                # Mapping:
-                # 0: score_aesthetic, 1: attr_sharpness, 2: attr_composition, 3: attr_exposure, 4: attr_color
+            for path, aesthetic_score in zip(paths, aesthetic_scores):
+                # Calculate technical metrics on CPU
+                sharp, comp, exp, col = compute_technical_attributes(path)
+                
+                # MUSIQ AVA outputs values roughly in range [1, 10]
+                norm_aesthetic = float(aesthetic_score) / 10.0
+                norm_aesthetic = max(0.0, min(norm_aesthetic, 1.0))
+                
                 records.append((
                     path,
-                    float(pred[0]),
-                    float(pred[1]),
-                    float(pred[2]),
-                    float(pred[3]),
-                    float(pred[4])
+                    norm_aesthetic,
+                    sharp,
+                    comp,
+                    exp,
+                    col
                 ))
 
             # Commit batch to database inside a single transaction
             bulk_upsert_photo_metrics(records)
 
-            # Update count and call progress updates
             processed_count += len(paths)
             if progress_callback:
                 progress_callback(processed_count, total_images)
@@ -160,6 +219,7 @@ def process_photos_pipeline(
             # Strict VRAM cache clearing
             del tensors
             del outputs
-            torch.cuda.empty_cache()
+            if device == "cuda":
+                torch.cuda.empty_cache()
 
     return processed_count

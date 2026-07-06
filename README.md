@@ -4,7 +4,8 @@ This is a local photo aesthetic analysis web application running on Windows 11, 
 
 ## Core Technologies
 - **Backend**: Python, FastAPI, Uvicorn
-- **AI Engine**: PyTorch, Torchvision, TIMM (EfficientNet-B0 backbone)
+- **AI Engine**: PyTorch, Torchvision, pyiqa (MUSIQ-AVA model)
+- **Image Analytics**: OpenCV (for sharpness, composition, exposure, colorfulness)
 - **Database**: SQLite
 - **Frontend**: Single-Page Application (Vanilla JS + Tailwind CSS)
 
@@ -12,20 +13,21 @@ This is a local photo aesthetic analysis web application running on Windows 11, 
 
 ## Project Structure
 ```
-C:/Users/wowkd/Desktop/Antigraviti Condes/MUSIQ/
 ├── app/
 │   ├── __init__.py
 │   ├── database.py       # SQLite connection and parameterized queries
-│   ├── picker.py         # Native Tkinter folder picker helper (pending approval)
-│   ├── model.py          # PyTorch model definition and weights downloading
-│   ├── pipeline.py       # Batch image processing pipeline (DataLoader + CUDA)
-│   └── main.py           # FastAPI endpoints (pending approval)
+│   ├── picker.py         # Native Tkinter folder picker helper
+│   ├── model.py          # pyiqa model loader
+│   ├── pipeline.py       # PyTorch and OpenCV batch processing pipeline
+│   └── main.py           # FastAPI endpoints
 ├── static/
-│   ├── index.html        # SPA frontend layout (pending approval)
-│   └── app.js            # Frontend logic (pending approval)
+│   ├── index.html        # SPA frontend layout
+│   └── app.js            # Frontend gallery, filtering, and sorting logic
 ├── models/
 │   └── .gitkeep          # Model weights storage directory
 ├── requirements.txt      # Python dependencies
+├── download_models.py    # Script to pre-download pyiqa weights
+├── run_server.bat        # Windows launcher script
 └── README.md             # Project documentation
 ```
 
@@ -78,10 +80,14 @@ The database schema stores paths to analyzed files alongside the aesthetic and t
 
 ## Automated Weights Download Logic
 
-During the first initialization of the pipeline:
-1. `app/model.py` checks if the weights file (`./models/efficientnet_b0_aesthetic.pth`) is present.
-2. If missing, it securely connects to Hugging Face Hub using `huggingface_hub` to download the checkpoint.
-3. **Offline Fallback**: If the download fails (no internet connection, or repository is unreachable), the application instantiates the model with pre-trained feature extractor layers (cached via `timm`) and a freshly initialized multi-task classification head, saving it as a valid `.pth` checkpoint in the local directory. This ensures the app initializes and functions without crashing.
+To evaluate image aesthetics, the application uses the `pyiqa` library, which utilizes Google's pre-trained Multi-scale Image Quality Transformer (`musiq-ava`) model fine-tuned on the AVA dataset.
+
+1. During backend server startup, the application loads the MUSIQ model on the GPU.
+2. If weights are missing locally, `pyiqa` automatically connects to Hugging Face Hub to download and cache the weights.
+3. You can run the utility script to pre-download all weights to local cache:
+   ```powershell
+   python download_models.py
+   ```
 
 ---
 
